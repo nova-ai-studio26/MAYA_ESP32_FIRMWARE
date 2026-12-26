@@ -23,8 +23,31 @@ jobs:
       - name: Build ESP32 firmware
         run: pio run -d firmware
 
-      - name: Upload firmware BIN
+      - name: Prepare complete firmware package
+        run: |
+          set -e
+          BUILD="firmware/.pio/build/esp32dev"
+          FRAMEWORK="$HOME/.platformio/packages/framework-arduinoespressif32"
+          mkdir -p MAYA-ESP32-FLASH-PACKAGE
+
+          cp "$BUILD/bootloader.bin" MAYA-ESP32-FLASH-PACKAGE/
+          cp "$BUILD/partitions.bin" MAYA-ESP32-FLASH-PACKAGE/
+          cp "$BUILD/firmware.bin" MAYA-ESP32-FLASH-PACKAGE/
+          cp "$FRAMEWORK/tools/partitions/boot_app0.bin" MAYA-ESP32-FLASH-PACKAGE/
+
+          cat > MAYA-ESP32-FLASH-PACKAGE/FLASH-ADDRESSES.txt <<'INFO'
+          ESP32-WROOM-32
+          Flash mode: dio
+          Flash frequency: 40m
+          Flash size: detect
+          0x1000 bootloader.bin
+          0x8000 partitions.bin
+          0xe000 boot_app0.bin
+          0x10000 firmware.bin
+          INFO
+
+      - name: Upload complete firmware package
         uses: actions/upload-artifact@v4
         with:
-          name: MAYA-ESP32-Firmware
-          path: firmware/.pio/build/esp32dev/firmware.bin
+          name: MAYA-ESP32-Full-Flash-Package
+          path: MAYA-ESP32-FLASH-PACKAGE/
