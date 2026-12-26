@@ -2,7 +2,7 @@ name: MAYA ESP32 Firmware Build
 
 on:
   push:
-    branches: [main]
+    branches: [main, v2-smart-home]
   workflow_dispatch:
 
 jobs:

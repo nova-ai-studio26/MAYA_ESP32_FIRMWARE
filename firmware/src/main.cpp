@@ -1,66 +1,135 @@
 #include <Arduino.h>
+#include <string.h>
 
-// MAYA ESP32-WROOM-32 firmware V1
-// Default test output GPIO2. Verify your exact board pinout before use.
-// Never connect mains voltage directly to ESP32 GPIO.
-#ifndef MAYA_OUTPUT_PIN
-#define MAYA_OUTPUT_PIN 2
-#endif
+#define MAYA_VERSION "2.0.0"
+#define DEVICE_COUNT 8
+#define LEGACY_LED_PIN 2
 
+static const uint8_t devicePins[DEVICE_COUNT] = {
+  16, 17, 18, 19, 21, 22, 23, 25
+};
+
+static bool deviceStates[DEVICE_COUNT] = {false};
+static bool legacyLedState = false;
 static String rx;
-static bool outputOn = false;
 
-static void replyState(const char *eventName) {
-  Serial.print("MAYA:OK ");
-  Serial.print(eventName);
-  Serial.print(" GPIO=");
-  Serial.print(MAYA_OUTPUT_PIN);
-  Serial.print(" STATE=");
-  Serial.println(outputOn ? "ON" : "OFF");
+void sendError(const char* message) {
+  Serial.print("MAYA:ERR ");
+  Serial.println(message);
 }
 
-static void handleCommand(String cmd) {
+void sendReady() {
+  Serial.print("MAYA:READY ESP32_CONTROLLER_V");
+  Serial.println(MAYA_VERSION);
+}
+
+void sendStatus() {
+  Serial.println("MAYA:STATUS_BEGIN");
+
+  for (int i = 0; i < DEVICE_COUNT; i++) {
+    Serial.print("MAYA:DEVICE ID=");
+    Serial.print(i + 1);
+    Serial.print(" PIN=");
+    Serial.print(devicePins[i]);
+    Serial.print(" STATE=");
+    Serial.println(deviceStates[i] ? "ON" : "OFF");
+  }
+
+  Serial.print("MAYA:LED GPIO=");
+  Serial.print(LEGACY_LED_PIN);
+  Serial.print(" STATE=");
+  Serial.println(legacyLedState ? "ON" : "OFF");
+
+  Serial.println("MAYA:STATUS_END");
+}
+
+void handleCommand(String cmd) {
   cmd.trim();
   cmd.toUpperCase();
-  if (cmd.length() == 0) return;
 
   if (cmd == "PING") {
-    Serial.println("MAYA:READY ESP32_CONTROLLER_V1");
-  } else if (cmd == "GET_STATUS") {
-    replyState("STATUS");
-  } else if (cmd == "LED_ON") {
-    outputOn = true;
-    digitalWrite(MAYA_OUTPUT_PIN, HIGH);
-    replyState("LED_ON");
-  } else if (cmd == "LED_OFF") {
-    outputOn = false;
-    digitalWrite(MAYA_OUTPUT_PIN, LOW);
-    replyState("LED_OFF");
-  } else {
-    Serial.print("MAYA:ERR UNKNOWN_COMMAND ");
-    Serial.println(cmd);
+    sendReady();
+    return;
   }
+
+  if (cmd == "GET_STATUS") {
+    sendStatus();
+    return;
+  }
+
+  if (cmd == "LED_ON" || cmd == "LED_OFF") {
+    legacyLedState = (cmd == "LED_ON");
+    digitalWrite(LEGACY_LED_PIN, legacyLedState ? HIGH : LOW);
+    Serial.print("MAYA:OK ");
+    Serial.print(cmd);
+    Serial.println(" STATE_UPDATED");
+    return;
+  }
+
+  if (cmd.startsWith("DEVICE_SET ")) {
+    int id = 0;
+    char state[8] = {0};
+
+    if (sscanf(cmd.c_str(), "DEVICE_SET %d %7s", &id, state) != 2) {
+      sendError("INVALID_DEVICE_SET_FORMAT");
+      return;
+    }
+
+    if (id < 1 || id > DEVICE_COUNT) {
+      sendError("INVALID_DEVICE_ID");
+      return;
+    }
+
+    if (strcmp(state, "ON") != 0 && strcmp(state, "OFF") != 0) {
+      sendError("INVALID_DEVICE_STATE");
+      return;
+    }
+
+    bool on = (strcmp(state, "ON") == 0);
+    int index = id - 1;
+
+    deviceStates[index] = on;
+    digitalWrite(devicePins[index], on ? HIGH : LOW);
+
+    Serial.print("MAYA:OK DEVICE_SET ID=");
+    Serial.print(id);
+    Serial.print(" STATE=");
+    Serial.println(on ? "ON" : "OFF");
+    return;
+  }
+
+  sendError("UNKNOWN_COMMAND");
 }
 
 void setup() {
-  pinMode(MAYA_OUTPUT_PIN, OUTPUT);
-  digitalWrite(MAYA_OUTPUT_PIN, LOW);
   Serial.begin(115200);
+
+  for (int i = 0; i < DEVICE_COUNT; i++) {
+    pinMode(devicePins[i], OUTPUT);
+    digitalWrite(devicePins[i], LOW);
+  }
+
+  pinMode(LEGACY_LED_PIN, OUTPUT);
+  digitalWrite(LEGACY_LED_PIN, LOW);
+
   delay(300);
-  Serial.println("MAYA:READY ESP32_CONTROLLER_V1");
+  sendReady();
 }
 
 void loop() {
   while (Serial.available() > 0) {
-    const char c = static_cast<char>(Serial.read());
+    char c = static_cast<char>(Serial.read());
+
     if (c == '\n' || c == '\r') {
-      if (rx.length()) handleCommand(rx);
-      rx = "";
+      if (rx.length() > 0) {
+        handleCommand(rx);
+        rx = "";
+      }
     } else if (rx.length() < 96) {
       rx += c;
     } else {
       rx = "";
-      Serial.println("MAYA:ERR LINE_TOO_LONG");
+      sendError("COMMAND_TOO_LONG");
     }
   }
 }
