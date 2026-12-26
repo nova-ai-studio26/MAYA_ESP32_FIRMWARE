@@ -1,0 +1,8 @@
+MAYA ESP32 Serial Protocol V1
+115200 baud, 8 data bits, no parity, 1 stop bit.
+Commands (each terminated by LF): PING | GET_STATUS | LED_ON | LED_OFF
+Replies: MAYA:READY ESP32_CONTROLLER_V1
+         MAYA:OK STATUS GPIO=2 STATE=ON|OFF
+         MAYA:OK LED_ON GPIO=2 STATE=ON
+         MAYA:OK LED_OFF GPIO=2 STATE=OFF
+         MAYA:ERR UNKNOWN_COMMAND <command>
